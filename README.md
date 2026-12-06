@@ -32,6 +32,45 @@ You run the server and dashboard on the **same laptop**. The phone is separate.
 
 ---
 
+## How it works (in plain English)
+
+Think of it like a **shared inbox for emergencies**:
+
+1. **A phone sends a report.** Someone types "Two people are trapped" and taps
+   Send. The phone wraps it in a small JSON message and sends it over Wi-Fi to
+   the laptop (an ordinary web request, the same kind a website uses).
+
+2. **The laptop receives it.** The server reads the text and runs a simple
+   **triage rule** — it looks for key words like "trapped", "unconscious",
+   "smoke", "flood". If it finds them, it labels the report
+   **CRITICAL**, **URGENT**, or **ROUTINE**, and records *which words* made it
+   decide. It saves the report in a tiny database (SQLite) on the laptop.
+
+3. **The dashboard updates instantly.** The server pushes the new report to the
+   open dashboard over a live connection (a WebSocket), so it appears without
+   refreshing — colour-coded by priority.
+
+4. **If the phone loses Wi-Fi,** the report is **saved on the phone** and marked
+   *Queued*. The phone keeps retrying; when the server is reachable again the
+   message is delivered. Each report has a unique ID, so retrying never creates a
+   duplicate.
+
+That's the whole system. There's no Bluetooth and no phone-to-phone relay — it's
+phone → laptop → dashboard.
+
+### A quick note on the words you'll see
+
+| Word | What it means here |
+|---|---|
+| **Server / API** | The program on your laptop that receives reports (port 8000). |
+| **Dashboard** | The web page showing reports live (port 5173 in dev). |
+| **API key** | A shared password-ish token (`demo-key`); the phone and dashboard must send it so the server accepts them. |
+| **Seed** | Filling the dashboard with **sample** reports so it isn't empty for a demo. |
+| **Triage** | Guessing how urgent a report is, from keywords. |
+| **LAN IP** | Your laptop's address on the local Wi-Fi, e.g. `192.168.1.5`. |
+
+---
+
 ## Before you start
 
 You need these installed on the laptop:
@@ -147,13 +186,39 @@ curl -X POST http://192.168.1.5:8000/api/messages/receive \
 Within a second the dashboard should show a **CRITICAL** row saying "Two people
 are trapped". If it does — the server + dashboard are working.
 
-### Optional: fill the dashboard with sample data
+### Optional: fill the dashboard with sample data (one command)
+
+In a **third terminal window**:
 
 ```bash
-python scripts/seed_demo.py --url http://192.168.1.5:8000 --key demo-key
+cd /Users/akshat/repos/resqmesh
+./seed.sh
 ```
 
-This adds ~12 realistic reports so the dashboard looks populated.
+On Windows use `seed.bat`. That's it — you don't need to pass a URL; it finds the
+running server automatically and adds **12 sample reports** (4 critical, 4 urgent,
+4 routine) so the dashboard looks populated.
+
+What you'll see:
+
+```
+Server found at http://localhost:8000
+  + RQ-5D3AF68D  CRITICAL  Two people are trapped on the second floor...
+  ...
+Added 12 reports: 4 critical, 4 urgent, 4 routine.
+```
+
+**What "seeding" means:** it simply posts fake-but-realistic reports to your
+server exactly the way a phone would. Nothing special — just 12 quick messages so
+you can see the triage and colours at work without typing everything by hand.
+
+Useful variations:
+
+```bash
+./seed.sh --clear              # wipe existing reports first, then add samples
+./seed.sh --clear --no-add     # wipe only (empty dashboard)
+./seed.sh --url http://192.168.1.5:8000 --key demo-key   # point at another server
+```
 
 ---
 
@@ -232,16 +297,17 @@ the phone's Settings must be updated** to match.
 cd backend && . .venv/bin/activate && pip install -r requirements-dev.txt
 cd .. && python -m pytest tests -q
 
-# Interactive triage playground (type text, see the priority)
+# See how the triage thinks (type a phrase, get the priority back)
 python ai/triage.py
 
 # The mesh ILLUSTRATION (clearly simulated, not real relaying)
 python simulation/mesh_sim.py
-python simulation/mesh_sim.py --post --url http://192.168.1.5:8000 --key demo-key
+python simulation/mesh_sim.py --post    # sends SIMULATED rows to the dashboard
 ```
 
 The simulation prints a banner saying it is **SIMULATION**, and its messages
-appear on the dashboard with a **SIMULATED** badge.
+appear on the dashboard with a **SIMULATED** badge. It is a teaching picture of
+how a multi-hop mesh *could* work — it does not relay anything for real.
 
 ---
 

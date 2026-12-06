@@ -28,7 +28,7 @@ Rotate who answers evaluator questions, but **A** owns "how it actually works"
 - [ ] Both phones: app installed, **Settings** set to the server URL, **Test connection = Connected**.
 - [ ] One message sent from each phone actually appears on the dashboard.
 - [ ] Offline flow rehearsed once (Wi-Fi off → Send → Queued → Wi-Fi on → Delivered).
-- [ ] `python scripts/seed_demo.py` run so the dashboard isn't empty at the start.
+- [ ] `./seed.sh` run so the dashboard isn't empty at the start.
 - [ ] Screen recording of a successful run saved as a fallback (see §5).
 
 ### Pre-demo test (copy/paste)
@@ -143,7 +143,7 @@ If the phone app fails on stage, in this order:
 4. **Pre-recorded screen capture** of the full flow (including offline→delivered)
    play it and narrate.
 
-Have a pre-seeded DB ready (`python scripts/seed_demo.py` before going on stage).
+Have a pre-seeded DB ready (`./seed.sh` before going on stage).
 
 ---
 
@@ -184,10 +184,10 @@ run.bat                       # Windows
 cd dashboard && npm install && npm run dev
 cd dashboard && npm run build                    # static build
 
-# Seed / clear
-python scripts/seed_demo.py
-python scripts/seed_demo.py --clear
-python scripts/seed_demo.py --clear --no-add
+# Seed / clear (one command; auto-detects the server)
+./seed.sh
+./seed.sh --clear
+./seed.sh --clear --no-add
 
 # Phone app (one-time setup, then run)
 cd mobile && bash setup_android.sh && flutter pub get && flutter run
