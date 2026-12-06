@@ -1,77 +1,182 @@
+"""ResQMesh FastAPI server.
+
+Scope of this prototype: phones send reports over plain HTTP to this laptop
+server, which classifies them and pushes live updates to the dashboard over a
+WebSocket. There is NO Bluetooth and NO real multi-hop relaying. The ``route``
+shown for a real report is always [sender, GATEWAY] and ``hop_count`` is 1.
+Only the simulation script inserts rows with ``simulated=True``.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import time
 from datetime import datetime, timezone
 from uuid import uuid4
-from pathlib import Path
-import json
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, String, DateTime, Integer, Text
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
 from .classifier import classify
+from .config import CORS_ORIGINS
+from .db import Base, Session, engine
+from .models import Incident
+from .schemas import Incoming, serialize
+from .security import check_ws_key, require_api_key
 
-ROOT = Path(__file__).resolve().parents[1]
-engine = create_engine(f"sqlite:///{ROOT/'resqmesh.db'}", connect_args={"check_same_thread": False})
-Session = sessionmaker(bind=engine, expire_on_commit=False)
-class Base(DeclarativeBase): pass
-class Incident(Base):
-    __tablename__ = 'incidents'
-    id: Mapped[str] = mapped_column(String, primary_key=True)
-    message: Mapped[str] = mapped_column(Text)
-    sender_id: Mapped[str] = mapped_column(String)
-    priority: Mapped[str] = mapped_column(String)
-    confidence: Mapped[float]
-    status: Mapped[str] = mapped_column(String, default='RECEIVED')
-    route: Mapped[str] = mapped_column(Text, default='[]')
-    hop_count: Mapped[int] = mapped_column(Integer, default=0)
-    location: Mapped[str] = mapped_column(String, default='Not shared')
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+logger = logging.getLogger("resqmesh")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s level=%(levelname)s logger=%(name)s %(message)s",
+)
+
 Base.metadata.create_all(engine)
-app = FastAPI(title='ResQMesh API', version='1.0.0', description='Academic emergency-messaging prototype API')
-app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_credentials=True, allow_methods=['*'], allow_headers=['*'])
+
+app = FastAPI(
+    title="ResQMesh API",
+    version="2.0.0",
+    description="Academic emergency-messaging prototype API (gateway demo, no BLE).",
+)
+
+# Wildcard origin is allowed only because we do not send credentials.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 clients: set[WebSocket] = set()
-class Incoming(BaseModel):
-    message: str = Field(min_length=3, max_length=2000)
-    sender_id: str = 'DEMO-SENDER'
-    route: list[str] = Field(default_factory=list)
-    location: str = 'Not shared'
-    created_at: datetime | None = None
 
-async def broadcast(payload):
-    dead=[]
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - start) * 1000
+    logger.info(
+        "request method=%s path=%s status=%s duration_ms=%.1f",
+        request.method,
+        request.url.path,
+        response.status_code,
+        elapsed_ms,
+    )
+    return response
+
+
+async def broadcast(payload: dict) -> None:
+    dead: list[WebSocket] = []
+    text = json.dumps(payload, default=str)
     for ws in clients:
-        try: await ws.send_text(json.dumps(payload, default=str))
-        except Exception: dead.append(ws)
-    for ws in dead: clients.discard(ws)
+        try:
+            await ws.send_text(text)
+        except Exception:
+            dead.append(ws)
+    for ws in dead:
+        clients.discard(ws)
 
-def serialize(x):
-    return {'id':x.id,'message':x.message,'sender_id':x.sender_id,'priority':x.priority,'confidence':x.confidence,'status':x.status,'route':json.loads(x.route),'hop_count':x.hop_count,'location':x.location,'created_at':x.created_at.isoformat(),'received_at':x.received_at.isoformat()}
-@app.get('/api/health')
-def health(): return {'status':'online','service':'ResQMesh API','mode':'prototype'}
-@app.post('/api/messages/receive')
-async def receive(data: Incoming):
-    triage=classify(data.message); now=datetime.now(timezone.utc); route=data.route or [data.sender_id,'GATEWAY']
-    row=Incident(id='RQ-'+uuid4().hex[:8].upper(),message=data.message,sender_id=data.sender_id,priority=triage['priority'],confidence=triage['confidence'],status='DELIVERED_TO_SERVER',route=json.dumps(route),hop_count=max(0,len(route)-1),location=data.location,created_at=data.created_at or now,received_at=now)
-    with Session() as db: db.add(row); db.commit(); db.refresh(row); result=serialize(row)
-    await broadcast({'type':'incident_received','incident':result})
+
+@app.get("/api/health")
+def health() -> dict:
+    return {"status": "online", "service": "ResQMesh API", "mode": "gateway-demo", "version": app.version}
+
+
+@app.post("/api/messages/receive", dependencies=[Depends(require_api_key)])
+async def receive(data: Incoming) -> dict:
+    message_id = str(data.message_id)
+    with Session() as db:
+        existing = db.query(Incident).filter(Incident.message_id == message_id).one_or_none()
+        if existing:
+            # Idempotent retry: same message_id returns the stored record.
+            logger.info("dedupe message_id=%s id=%s", message_id, existing.id)
+            return serialize(existing)
+
+        triage = classify(data.message)
+        now = datetime.now(timezone.utc)
+        # Provenance is server-controlled; the client cannot invent hops.
+        route = [data.sender_id, "GATEWAY"]
+        row = Incident(
+            id="RQ-" + uuid4().hex[:8].upper(),
+            message_id=message_id,
+            message=data.message,
+            sender_id=data.sender_id,
+            priority=triage["priority"],
+            confidence=triage["confidence"],
+            keywords=",".join(triage["keywords"]),
+            status="classified",
+            route=json.dumps(route),
+            hop_count=1,
+            simulated=bool(data.simulated),
+            location=data.location,
+            created_at=data.created_at or now,
+            received_at=now,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        result = serialize(row)
+
+    await broadcast({"type": "incident_received", "incident": result})
+    logger.info("received id=%s priority=%s simulated=%s", result["id"], result["priority"], result["simulated"])
     return result
-@app.get('/api/messages')
-def messages():
-    with Session() as db: rows=db.query(Incident).order_by(Incident.received_at.desc()).all(); return [serialize(x) for x in rows]
-@app.get('/api/messages/{message_id}')
-def get_message(message_id:str):
+
+
+@app.get("/api/messages", dependencies=[Depends(require_api_key)])
+def messages() -> list[dict]:
     with Session() as db:
-        x=db.get(Incident,message_id)
-        if not x: raise HTTPException(404,'Incident not found')
+        rows = db.query(Incident).order_by(Incident.received_at.desc()).all()
+        return [serialize(x) for x in rows]
+
+
+@app.get("/api/messages/{message_id}", dependencies=[Depends(require_api_key)])
+def get_message(message_id: str) -> dict:
+    with Session() as db:
+        # Accept either the display id (RQ-...) or the client UUID.
+        x = db.get(Incident, message_id)
+        if not x:
+            x = db.query(Incident).filter(Incident.message_id == message_id).one_or_none()
+        if not x:
+            raise HTTPException(status_code=404, detail="Incident not found")
         return serialize(x)
-@app.get('/api/analytics')
-def analytics():
+
+
+@app.delete("/api/messages", dependencies=[Depends(require_api_key)])
+def clear_messages() -> dict:
+    """Clear all incidents. Used by the seed script's --clear flag."""
     with Session() as db:
-        rows=db.query(Incident).all(); counts={p:sum(x.priority==p for x in rows) for p in ['CRITICAL','URGENT','ROUTINE']}
-        return {'total':len(rows),'by_priority':counts,'delivered':len(rows),'average_hops':round(sum(x.hop_count for x in rows)/len(rows),2) if rows else 0}
-@app.websocket('/ws/live')
-async def live(ws:WebSocket):
-    await ws.accept(); clients.add(ws)
+        deleted = db.query(Incident).delete()
+        db.commit()
+    logger.info("cleared incidents count=%s", deleted)
+    return {"deleted": deleted}
+
+
+@app.get("/api/analytics", dependencies=[Depends(require_api_key)])
+def analytics() -> dict:
+    with Session() as db:
+        rows = db.query(Incident).all()
+        total = len(rows)
+        by_priority = {p: sum(x.priority == p for x in rows) for p in ("CRITICAL", "URGENT", "ROUTINE")}
+        received = sum(x.status in ("received", "classified") for x in rows)
+        return {
+            "total": total,
+            "by_priority": by_priority,
+            "received": received,
+            "classified": sum(x.status == "classified" for x in rows),
+            "simulated": sum(bool(x.simulated) for x in rows),
+        }
+
+
+@app.websocket("/ws/live")
+async def live(ws: WebSocket) -> None:
+    # Browsers cannot set headers on WebSocket; the key comes as a query param.
+    if not check_ws_key(ws.query_params.get("api_key")):
+        await ws.close(code=1008)
+        return
+    await ws.accept()
+    clients.add(ws)
     try:
-        while True: await ws.receive_text()
-    except WebSocketDisconnect: clients.discard(ws)
+        while True:
+            await ws.receive_text()
+    except WebSocketDisconnect:
+        clients.discard(ws)
