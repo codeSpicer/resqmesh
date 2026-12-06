@@ -1,4 +1,7 @@
-# BLE relay protocol — design specification, not implemented
+# BLE relay protocol — design specification, NOT implemented
+
+> This document is future work. No BLE code exists in this repository.
+> The demo is phone → HTTP → laptop → dashboard (see README).
 
 - Service UUID and characteristic UUIDs must be assigned and versioned before implementation.
 - Discovery advertises only a short protocol identifier and rotating opaque node identifier; do not broadcast incident text.

@@ -1,73 +1,173 @@
-# ResQMesh — integrated academic prototype
+# ResQMesh — gateway demo
 
-A starter monorepo for emergency report intake, transparent urgency triage, priority-aware incident presentation, a responder dashboard, and a graph-based mesh simulation.
+An academic prototype for **emergency report intake with transparent triage**.
+Phones send a text report over HTTP to a laptop server, which assigns a priority
+and pushes it live to a responder dashboard.
 
-## What is implemented in this ZIP
-- **FastAPI + SQLite backend**: receive/list/get incidents, analytics, WebSocket notification, server receipt timestamps.
-- **Responder dashboard**: responsive blush/lilac UI, API-connected incident counts, current incident, route display, recent reports, refresh and WebSocket refresh.
-- **Flutter mobile starter**: emergency report form and transparent on-device keyword triage; currently posts to backend over HTTP.
-- **Offline baseline classifier**: transparent rules with CRITICAL / URGENT / ROUTINE labels and conservative confidence values.
-- **NetworkX simulation**: deterministic multi-hop path and priority queue example.
-- **Tests and docs**.
+**Honest scope:** this is a **single-hop gateway demo**, not a Bluetooth mesh.
+There is **no BLE, no peer-to-peer, and no real multi-hop relaying**. The only
+"multi-hop" content is `simulation/mesh_sim.py`, which is clearly labelled
+SIMULATION and does not relay anything. See [What's real](#whats-real-vs-simulated).
 
-## Important implementation boundary
-This is a runnable academic MVP scaffold, **not yet a complete real-world Bluetooth mesh app**. The Flutter BLE dependency is included, but BLE discovery, dual-role GATT relay, durable local store-and-forward, ACK/retry protocol, authenticated peer identity, encryption key lifecycle, Android/iOS permissions and background operation are not implemented or physically tested. The mobile starter's Send button sends over internet to the API. The example route is a supplied demo path, not measured radio telemetry. Do not present it as offline BLE delivery. iOS background BLE is restricted; physical iPhone builds require macOS/Xcode. The project is not a substitute for emergency services and is not life-critical software.
-
-## Requirements
-- Python 3.11+ (3.12 recommended)
-- Node.js LTS + npm
-- Flutter SDK + Android Studio/Android SDK for Android app
-- Windows can run backend, dashboard, simulation and Android build. iOS build/signing requires macOS and Xcode.
-
-## Run backend (Windows PowerShell)
-```powershell
-cd backend
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
-API docs: http://localhost:8000/docs
+Phone (Flutter)  ──HTTP──▶  Laptop: FastAPI + SQLite  ──WebSocket──▶  Dashboard (React)
+  compose / queue            triage + store             live feed
+```
 
-## Run dashboard (new terminal)
-```powershell
+## What's real vs simulated
+
+| Capability | Status |
+|---|---|
+| Phone → server messaging over HTTP | **Real** |
+| Server keyword triage (CRITICAL/URGENT/ROUTINE) | **Real** (rule-based, advisory) |
+| SQLite persistence, dedupe on message UUID | **Real** |
+| Live dashboard over WebSocket (+ polling fallback) | **Real** |
+| Offline queue on the phone, auto-retry | **Real** |
+| Multi-hop route drawing for real messages | **Not present** (route is always `[sender, GATEWAY]`, 1 hop) |
+| Bluetooth / BLE / Nearby | **Not implemented** |
+| True multi-hop relaying between phones | **Not implemented** |
+| `simulation/mesh_sim.py` | **Simulated** (conceptual graph demo) |
+
+See `docs/architecture.md` for the current design and `docs/ble_protocol.md` for
+the *future* BLE relay protocol.
+
+## Prerequisites
+
+- **Python 3.12+** (verified on 3.15)
+- **Node.js 20+** and npm (for the dashboard)
+- **Flutter (stable)** + Android SDK for the phone app (Android; iOS needs macOS/Xcode)
+
+## Quick start
+
+### 1. Start the server (one command)
+
+```bash
+# macOS / Linux
+./run.sh
+
+# Windows
+run.bat
+```
+
+This creates `backend/.venv`, installs dependencies, and starts the API on
+`0.0.0.0:8000`. It prints your **LAN IP**, the exact **server URL** for the phone,
+the **API key**, and a **firewall note**. Example output:
+
+```
+ Phone app:   Server URL = http://192.168.1.5:8000
+ API key:     demo-key
+```
+
+Leave this running. Health check: open `http://<LAN-IP>:8000/api/health`.
+
+### 2. Run the dashboard
+
+```bash
 cd dashboard
 npm install
 npm run dev
 ```
-Open the Vite URL printed in the terminal. Default API URL is `http://localhost:8000`; override with `VITE_API_URL` in `.env` if needed.
 
-## Run Flutter app (new terminal)
-```powershell
+Open the printed URL (e.g. `http://localhost:5173`). From another device on the
+same network, open `http://<LAN-IP>:5173`. The dashboard defaults to the server
+on the same host (`:8000`); override with `dashboard/.env`:
+
+```
+VITE_API_URL=http://192.168.1.5:8000
+VITE_API_KEY=demo-key
+```
+
+(Or build a static copy with `npm run build` and serve `dist/`.)
+
+### 3. Run the phone app
+
+```bash
 cd mobile
+bash setup_android.sh     # one-time: flutter create . + INTERNET + cleartext HTTP
 flutter pub get
 flutter run
 ```
-Android emulator uses `10.0.2.2` to reach host localhost. For a physical Android phone, run with `--dart-define=RESQMESH_API=http://YOUR_LAPTOP_LAN_IP:8000` and ensure both devices share a network and Windows Firewall permits port 8000. This requires internet/LAN access; it is not the BLE relay path.
 
-## Test and simulate
-```powershell
-cd backend
-pip install -r requirements.txt
-python -m pytest ../tests -q
-cd ..
-python simulation/mesh_sim.py
-python ai/triage.py
+In the app: **Settings →** enter the **Server URL** from step 1, keep the API key
+`demo-key`, tap **Test connection**, then **Save**. Compose a message and Send.
+
+> The phone and laptop must be on the same network (use a hotspot you control —
+> see `DEMO_GUIDE.md`). Plain HTTP is used, so the Android app enables
+> `usesCleartextTraffic`.
+
+### 4. Populate the dashboard (optional)
+
+```bash
+python scripts/seed_demo.py                       # ~12 realistic incidents
+python scripts/seed_demo.py --clear               # clear then add
+python scripts/seed_demo.py --clear --no-add      # clear only
+python scripts/seed_demo.py --url http://<LAN-IP>:8000 --key demo-key
 ```
 
-## Send a test incident without the mobile app
-```powershell
-Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/messages/receive -ContentType 'application/json' -Body '{"message":"Two people are trapped after flood water entered the building","sender_id":"PHONE-A","route":["PHONE-A","PHONE-B","GATEWAY"],"location":"Demo area"}'
+## Configuration
+
+Server reads `backend/.env` (copy of `backend/.env.example`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RESQMESH_API_KEY` | `demo-key` | Shared key; phone + dashboard must match |
+| `RESQMESH_DB` | `backend/resqmesh.db` | SQLite file path |
+| `RESQMESH_CORS_ORIGINS` | `*` | Allowed dashboard origins (wildcard, no credentials) |
+| `RESQMESH_HOST` / `RESQMESH_PORT` | `0.0.0.0` / `8000` | Bind settings used by run scripts |
+
+Dashboard reads `dashboard/.env`: `VITE_API_URL`, `VITE_API_KEY`.
+
+Phone settings are entered in-app (stored via `shared_preferences`).
+
+## API
+
+All REST endpoints require header `X-API-Key: <key>`. WebSocket uses `?api_key=<key>`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | Liveness (no key required) |
+| POST | `/api/messages/receive` | Submit a report (body: `message_id` UUID, `message`, `sender_id`, optional `simulated`) |
+| GET | `/api/messages` | List incidents (newest first) |
+| GET | `/api/messages/{id}` | Get one by display id or message UUID |
+| DELETE | `/api/messages` | Clear all (used by seed script) |
+| GET | `/api/analytics` | Counts by priority, received/classified/simulated |
+| WS | `/ws/live?api_key=...` | Live `incident_received` events |
+
+Example:
+
+```bash
+curl -X POST http://localhost:8000/api/messages/receive \
+  -H 'Content-Type: application/json' -H 'X-API-Key: demo-key' \
+  -d '{"message_id":"11111111-1111-1111-1111-111111111111","message":"Two people are trapped","sender_id":"PHONE-A"}'
 ```
 
-## Architecture
-`mobile` → (future BLE GATT relay / currently HTTP demo) → `backend` → SQLite → WebSocket + REST → `dashboard`.
-`ai` contains transparent offline triage. `simulation` demonstrates graph forwarding independently from real radio communication.
+## Tests and simulation
 
-## Next engineering milestones for true phone-to-phone relay
-1. Specify a versioned BLE GATT protocol (message UUID, payload chunks, CRC/hash, TTL, hop count, visited-node bloom/list, priority, expiry, ACK).
-2. Implement Android central + peripheral roles in native Kotlin; FlutterBluePlus alone does not provide the complete dual-role relay.
-3. Implement iOS CoreBluetooth peripheral/central behavior in Swift and test foreground operation on physical iPhones.
-4. Add SQLite local outbox/inbox, durable ACK/retry, duplicate suppression, TTL, fairness, and encrypted payload/key provisioning.
-5. Verify real route hops from peer transfer receipts; only mark delivered after backend ACK.
-6. Run multi-device field tests, battery tests, packet-loss tests, security review and false-negative triage evaluation.
+```bash
+cd backend && . .venv/bin/activate && pip install -r requirements-dev.txt
+cd .. && python -m pytest tests -q          # backend + classifier tests
+python simulation/mesh_sim.py               # SIMULATION (no install needed)
+python ai/triage.py                          # interactive classifier CLI
+```
+
+## Troubleshooting
+
+- **Phone can't reach the server:** wrong IP (IP changed — re-check `run.sh`
+  output), firewall blocking port 8000, or **Wi-Fi client isolation** on venue
+  networks. Use a phone hotspot with the laptop joined, or the laptop's hotspot.
+- **Dashboard shows "Server unreachable":** server not running, or `VITE_API_URL`
+  points at the wrong host.
+- **401 / "Wrong API key":** the phone or dashboard key doesn't match
+  `RESQMESH_API_KEY`.
+- **Android cleartext error:** re-run `mobile/setup_android.sh` (adds
+  `usesCleartextTraffic`), then rebuild.
+- **`pip install` fails on pydantic:** use Python 3.12+ (pins are tested there).
+- **`npm run build` omits dev types:** ensure `npm install` runs with dev
+  dependencies enabled (not `NODE_ENV=production`), or run `npm install --include=dev`.
+
+## Limitations
+
+Academic prototype. Not life-critical, not a replacement for emergency services.
+No encryption, only a shared demo API key, no rate limiting. Triage is advisory
+and may miss or mislabel reports — a human must verify. See `DEMO_GUIDE.md` for
+the demo plan and talking points.

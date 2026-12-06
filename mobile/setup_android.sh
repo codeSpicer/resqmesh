@@ -18,8 +18,25 @@ if ! command -v flutter >/dev/null 2>&1; then
 fi
 
 echo ">> Running flutter create (keeps existing lib/, pubspec.yaml)..."
+# Safety net: back up our hand-written code in case `flutter create` regenerates
+# template files (it should not, but we never want to lose lib/).
+TMP_BACKUP="$(mktemp -d)"
+cp -R lib "$TMP_BACKUP/lib"
+cp pubspec.yaml "$TMP_BACKUP/pubspec.yaml"
+
 # --project-name must be a valid dart package id; keep it in sync with pubspec.
 flutter create . --project-name resqmesh --platforms=android,ios >/dev/null
+
+# Restore if create altered them.
+if ! diff -rq lib "$TMP_BACKUP/lib" >/dev/null 2>&1; then
+  echo "   WARNING: flutter create modified lib/; restoring our sources."
+  rm -rf lib && cp -R "$TMP_BACKUP/lib" lib
+fi
+if ! diff -q pubspec.yaml "$TMP_BACKUP/pubspec.yaml" >/dev/null 2>&1; then
+  echo "   WARNING: flutter create modified pubspec.yaml; restoring."
+  cp "$TMP_BACKUP/pubspec.yaml" pubspec.yaml
+fi
+rm -rf "$TMP_BACKUP"
 
 MANIFEST="android/app/src/main/AndroidManifest.xml"
 if [ ! -f "$MANIFEST" ]; then
