@@ -1,4 +1,184 @@
-import{useEffect,useMemo,useState}from'react';import{Activity,AlertTriangle,CheckCircle2,Cloud,LayoutDashboard,List,Radio,Settings,Shield,Wifi,RefreshCw,MapPin,Clock,ArrowRight}from'lucide-react';
-type Incident={id:string;message:string;sender_id:string;priority:string;confidence:number;status:string;route:string[];hop_count:number;location:string;created_at:string;received_at:string};const API=import.meta.env.VITE_API_URL||'http://localhost:8000';
-export default function App(){const[data,setData]=useState<Incident[]>([]);const[online,setOnline]=useState(false);const[page,setPage]=useState('Overview');const[busy,setBusy]=useState(false);async function load(){setBusy(true);try{let r=await fetch(API+'/api/messages');if(!r.ok)throw Error();setData(await r.json());setOnline(true)}catch{setOnline(false)}finally{setBusy(false)}}useEffect(()=>{load();const t=setInterval(load,8000);let ws:WebSocket|undefined;try{ws=new WebSocket(API.replace('http','ws')+'/ws/live');ws.onmessage=()=>load()}catch{}return()=>{clearInterval(t);ws?.close()}},[]);const counts=useMemo(()=>({CRITICAL:data.filter(x=>x.priority==='CRITICAL').length,URGENT:data.filter(x=>x.priority==='URGENT').length,ROUTINE:data.filter(x=>x.priority==='ROUTINE').length}),[data]);const latest=data[0];return <div className="shell"><aside><div className="brand"><span className="brandmark">⌁</span><b>ResQ<span>Mesh</span></b><small>Emergency mesh network</small></div><nav>{[[LayoutDashboard,'Overview'],[Radio,'Live Network'],[List,'Incidents'],[Activity,'Analytics'],[Shield,'Security'],[Settings,'Settings']].map(([I,n]:any)=><button className={page===n?'active':''} onClick={()=>setPage(n)}><I size={18}/>{n}</button>)}</nav><div className="side-note"><div className="tiny-orb">♡</div><b>Every message matters.</b><small>Community-powered emergency communication.</small></div></aside><main><header><div><p className="eyebrow">RESPONDER CONSOLE</p><h1>{page==='Overview'?'A little clarity in a crisis.':page}</h1><p className="sub">Live emergency reports from the ResQMesh network</p></div><div className="head-actions"><span className={online?'status':'status offline'}><i/>{online?'API connected':'API unavailable'}</span><button className="refresh" onClick={load}><RefreshCw size={16}/>{busy?'Refreshing':'Refresh'}</button></div></header>{page==='Overview'||page==='Incidents'?<><section className="stats"><Metric label="All incidents" value={data.length} tone="lav"/><Metric label="Critical" value={counts.CRITICAL} tone="pink"/><Metric label="Urgent" value={counts.URGENT} tone="peach"/><Metric label="Routine" value={counts.ROUTINE} tone="mint"/></section><section className="grid"><article className="panel network"><div className="panel-head"><div><span className="icon lilac"><Radio/></span><div><h2>Network activity</h2><p>Latest confirmed server delivery</p></div></div><span className="live"><i/> LIVE DATA</span></div>{latest?<><div className="route">{latest.route.map((n,i)=><React.Fragment key={i}><div className="node"><span>{i===latest.route.length-1?<Cloud/>:<Wifi/>}</span><b>{n}</b><small>{i===0?'Sender':i===latest.route.length-1?'Gateway':'Relay'}</small></div>{i<latest.route.length-1&&<ArrowRight className="route-arrow"/>}</React.Fragment>)}</div><div className="route-foot"><span><CheckCircle2/> Received by server</span><span>{latest.hop_count} hops</span></div></>:<Empty text="No live deliveries yet. Send a test emergency from the mobile app or API."/>}</article><article className="panel current"><div className="panel-head"><div><span className="icon pink"><AlertTriangle/></span><div><h2>Latest incident</h2><p>Most recently received report</p></div></div></div>{latest?<><span className={'priority '+latest.priority.toLowerCase()}>{latest.priority}</span><blockquote>{latest.message}</blockquote><div className="detail"><MapPin/>{latest.location}</div><div className="detail"><Clock/>{new Date(latest.received_at).toLocaleString()}</div><div className="confidence">Triage confidence <b>{Math.round(latest.confidence*100)}%</b><small>Automated suggestion — responder must verify</small></div></>:<Empty text="Waiting for the first incident."/>}</article></section><section className="panel recent"><div className="panel-head"><div><span className="icon peach"><List/></span><div><h2>Recent incidents</h2><p>Reports received by the backend</p></div></div><span className="count">{data.length} total</span></div>{data.length?<div className="table-wrap"><table><thead><tr><th>Incident</th><th>Message</th><th>Priority</th><th>Route</th><th>Received</th><th>Status</th></tr></thead><tbody>{data.map(x=><tr key={x.id}><td className="id">{x.id}</td><td className="message-cell">{x.message}</td><td><span className={'priority '+x.priority.toLowerCase()}>{x.priority}</span></td><td>{x.hop_count} hops</td><td>{new Date(x.received_at).toLocaleTimeString()}</td><td><span className="delivered"><CheckCircle2 size={14}/> Server received</span></td></tr>)}</tbody></table></div>:<Empty text="Your incident list will appear here when the first report reaches the server."/>}</section></>:<section className="panel placeholder"><span className="icon lilac"><Activity/></span><h2>{page}</h2><p>This section is reserved for the next dashboard module. Incident intake and live overview are connected to the backend.</p><button className="refresh" onClick={()=>setPage('Overview')}>Back to overview</button></section>}<footer><span>ResQMesh · Academic prototype</span><span><Shield size={13}/> Human verification required · Not an emergency service</span></footer></main></div>}
-function Metric({label,value,tone}:any){return <div className={'metric '+tone}><div><small>{label}</small><strong>{value}</strong></div><span>{label==='All incidents'?'✳':label==='Critical'?'!':label==='Urgent'?'↗':'♡'}</span></div>}function Empty({text}:any){return <div className="empty">{text}</div>}
+import { useMemo } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  FlaskConical,
+  Radio,
+  RefreshCw,
+  Shield,
+  User,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
+import type { Incident } from './api';
+import { API_BASE } from './api';
+import { useLiveData, type ConnectionState } from './useLiveData';
+import './style.css';
+
+const PRIORITY_ORDER: Record<Incident['priority'], number> = {
+  CRITICAL: 0,
+  URGENT: 1,
+  ROUTINE: 2,
+};
+
+const CONNECTION_LABEL: Record<ConnectionState, string> = {
+  connecting: 'Connecting…',
+  live: 'Live (WebSocket)',
+  polling: 'Polling (WebSocket down)',
+  offline: 'Server unreachable',
+};
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+export default function App() {
+  const { incidents, analytics, connection, error, lastUpdated, refresh } = useLiveData();
+
+  // Sort by priority, then most recent first — the responder's triage view.
+  const sorted = useMemo(
+    () =>
+      [...incidents].sort(
+        (a, b) =>
+          PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority] ||
+          new Date(b.received_at).getTime() - new Date(a.received_at).getTime(),
+      ),
+    [incidents],
+  );
+
+  const counts = analytics?.by_priority ?? { CRITICAL: 0, URGENT: 0, ROUTINE: 0 };
+  const connClass =
+    connection === 'live' ? 'live' : connection === 'offline' ? 'offline' : 'polling';
+
+  return (
+    <div className="app">
+      <header>
+        <div className="brand">
+          <span className="brandmark">
+            <Radio size={22} />
+          </span>
+          <div>
+            <h1>
+              ResQ<span>Mesh</span>
+            </h1>
+            <p>Responder console</p>
+          </div>
+        </div>
+        <div className="head-right">
+          <span className={`status ${connClass}`}>
+            {connection === 'offline' ? <WifiOff size={14} /> : <Wifi size={14} />}
+            {CONNECTION_LABEL[connection]}
+          </span>
+          <button className="refresh" onClick={refresh}>
+            <RefreshCw size={15} /> Refresh
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <div className="banner error">
+          <AlertTriangle size={18} />
+          <div>
+            <b>{error}</b>
+            <small>
+              Trying {API_BASE}. Check the server is running and the API key matches.
+            </small>
+          </div>
+        </div>
+      )}
+
+      <section className="stats">
+        <Stat label="All incidents" value={analytics?.total ?? 0} tone="lav" />
+        <Stat label="Critical" value={counts.CRITICAL} tone="pink" icon={<AlertTriangle size={18} />} />
+        <Stat label="Urgent" value={counts.URGENT} tone="peach" icon={<Activity size={18} />} />
+        <Stat label="Routine" value={counts.ROUTINE} tone="mint" icon={<CheckCircle2 size={18} />} />
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <div className="panel-title">
+            <ClipboardList size={18} />
+            <div>
+              <h2>Live incident feed</h2>
+              <p>
+                {lastUpdated ? `Updated ${formatTime(new Date(lastUpdated).toISOString())}` : 'Waiting for data'}
+                {analytics && analytics.simulated > 0 ? ` · ${analytics.simulated} simulated` : ''}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {sorted.length === 0 ? (
+          <div className="empty">No incidents yet. Send one from the phone app or run the seed script.</div>
+        ) : (
+          <ul className="feed">
+            {sorted.map((item) => (
+              <IncidentRow key={item.id} incident={item} />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <footer>
+        <span>ResQMesh · Academic prototype · gateway demo (HTTP, no BLE)</span>
+        <span>
+          <Shield size={13} /> Automated triage is advisory · human verification required
+        </span>
+      </footer>
+    </div>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  tone,
+  icon,
+}: {
+  label: string;
+  value: number;
+  tone: string;
+  icon?: React.ReactNode;
+}) {
+  return (
+    <div className={`stat ${tone}`}>
+      <div>
+        <small>{label}</small>
+        <strong>{value}</strong>
+      </div>
+      {icon && <span className="stat-icon">{icon}</span>}
+    </div>
+  );
+}
+
+function IncidentRow({ incident }: { incident: Incident }) {
+  return (
+    <li className={`row ${incident.priority.toLowerCase()}`}>
+      <div className="row-top">
+        <span className={`priority ${incident.priority.toLowerCase()}`}>{incident.priority}</span>
+        {incident.simulated && (
+          <span className="badge sim" title="Inserted by the simulation script">
+            <FlaskConical size={12} /> SIMULATED
+          </span>
+        )}
+        <span className="id">{incident.id}</span>
+        <span className="time">
+          <Clock size={12} /> {formatTime(incident.received_at)}
+        </span>
+      </div>
+      <p className="msg">{incident.message}</p>
+      <div className="row-meta">
+        <span>
+          <User size={12} /> {incident.sender_id}
+        </span>
+        <span className="kw">
+          {incident.keywords.length > 0 ? `matched: ${incident.keywords.join(', ')}` : 'no keyword matched'}
+        </span>
+        <span className="conf">confidence {Math.round(incident.confidence * 100)}%</span>
+      </div>
+    </li>
+  );
+}
