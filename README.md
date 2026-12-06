@@ -62,12 +62,37 @@ phone → laptop → dashboard.
 
 | Word | What it means here |
 |---|---|
+| **Terminal** | The black/white text window where you type commands. On macOS press `Cmd+Space`, type "Terminal", open it. On Windows use "PowerShell" or "Command Prompt". |
+| **Command** | A line of text you type in the terminal and press **Enter**. Copy the grey boxes in this guide exactly. |
 | **Server / API** | The program on your laptop that receives reports (port 8000). |
 | **Dashboard** | The web page showing reports live (port 5173 in dev). |
 | **API key** | A shared password-ish token (`demo-key`); the phone and dashboard must send it so the server accepts them. |
 | **Seed** | Filling the dashboard with **sample** reports so it isn't empty for a demo. |
 | **Triage** | Guessing how urgent a report is, from keywords. |
 | **LAN IP** | Your laptop's address on the local Wi-Fi, e.g. `192.168.1.5`. |
+
+---
+
+## New to terminals? Read this first (1 minute)
+
+- **Open a terminal:** macOS → `Cmd+Space`, type **Terminal**, Enter. Windows →
+  open **PowerShell**. Linux → open **Terminal**.
+- **A command is one line.** Copy the whole grey box (or line) and paste it, then
+  press **Enter**. Do not paste the `#` comments — those are notes.
+- **Some commands "hang" on purpose.** Starting the server or dashboard keeps
+  running and *never returns to a prompt* — that's normal and correct. It is
+  **not frozen.** Leave it alone; to stop it later press `Ctrl+C`.
+- **You need several terminals open at once** (one per thing that must keep
+  running). Don't close them until you're done.
+- **"cd" means "go into a folder."** If a command says `No such file or
+  directory`, you're probably in the wrong folder — run the `cd` command this
+  guide shows first.
+
+> **Where is this project on your computer?** This guide uses the folder
+> `/Users/akshat/repos/resqmesh` in examples. **Yours may be different.** Find
+> the folder you downloaded/cloned, open a terminal **in it**, and use that path
+> wherever you see a `cd ...` line. Tip: many editors have a "Terminal → New
+> Terminal" that already opens in the project folder.
 
 ---
 
@@ -146,14 +171,28 @@ After this, you start things with `./run.sh` (server) and
 
 ## Part 1 — Start the server  (terminal window #1)
 
+Make sure you're in the project folder first (adjust the path to where **you**
+put it):
+
+```bash
+cd /Users/akshat/repos/resqmesh
+```
+
+Then start the server:
+
 ```bash
 ./run.sh
 ```
 
 On Windows use `run.bat` instead.
 
-**What happens:** the first time, it creates a Python environment and installs
-packages (take a minute). Then it prints a box like this:
+> **"Permission denied"?** Run this once, then try `./run.sh` again:
+> ```bash
+> chmod +x run.sh seed.sh
+> ```
+
+**The first time** it creates a Python environment and installs packages, which
+takes a minute. Then it prints a box like this:
 
 ```
  ResQMesh server starting on 0.0.0.0:8000
@@ -174,7 +213,8 @@ INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
 Note: `192.168.1.5` is just an example. **Your** number will be different —
 use whatever `run.sh` printed.
 
-**Leave this window running.** The server only works while it's open.
+**⚠️ Leave this window running and don't close it.** The server only works while
+it's open. It will look "stuck" — that's correct. (To stop it later: `Ctrl+C`.)
 
 ### "I opened that URL and got a 404 / blank page — is it broken?"
 
@@ -220,32 +260,20 @@ feed".
 
 ### Prove it works before touching a phone
 
-In a **third terminal window**, send a test message as if it came from a phone:
-
-```bash
-curl -X POST http://192.168.1.5:8000/api/messages/receive \
-  -H 'Content-Type: application/json' -H 'X-API-Key: demo-key' \
-  -d '{"message_id":"11111111-1111-1111-1111-111111111111","message":"Two people are trapped","sender_id":"TEST"}'
-```
-
-(Use **your** server IP from Part 1. If you're on the same laptop you can use
-`http://localhost:8000` instead.)
-
-Within a second the dashboard should show a **CRITICAL** row saying "Two people
-are trapped". If it does — the server + dashboard are working.
-
-### Optional: fill the dashboard with sample data (one command)
-
-In a **third terminal window**:
+The easiest way is the one-command seeder (no typing long JSON). In a **third
+terminal window**:
 
 ```bash
 cd /Users/akshat/repos/resqmesh
 ./seed.sh
 ```
 
-On Windows use `seed.bat`. That's it — you don't need to pass a URL; it finds the
-running server automatically and adds **12 sample reports** (4 critical, 4 urgent,
-4 routine) so the dashboard looks populated.
+On Windows use `seed.bat`. It finds the running server automatically and adds 12
+sample reports. Within a second the dashboard fills with colour-coded rows — that
+proves the server + dashboard are talking.
+
+**What "seeding" means:** it just posts sample reports to your server exactly the
+way a phone would. Nothing special — it saves you typing them by hand.
 
 What you'll see:
 
@@ -256,10 +284,6 @@ Server found at http://localhost:8000
 Added 12 reports: 4 critical, 4 urgent, 4 routine.
 ```
 
-**What "seeding" means:** it simply posts fake-but-realistic reports to your
-server exactly the way a phone would. Nothing special — just 12 quick messages so
-you can see the triage and colours at work without typing everything by hand.
-
 Useful variations:
 
 ```bash
@@ -268,16 +292,57 @@ Useful variations:
 ./seed.sh --url http://192.168.1.5:8000 --key demo-key   # point at another server
 ```
 
+<details>
+<summary>Prefer to send a single test message by hand? (optional)</summary>
+
+On **macOS / Linux**, copy this whole block into a terminal:
+
+```bash
+curl -X POST http://localhost:8000/api/messages/receive \
+  -H 'Content-Type: application/json' -H 'X-API-Key: demo-key' \
+  -d '{"message_id":"11111111-1111-1111-1111-111111111111","message":"Two people are trapped","sender_id":"TEST"}'
+```
+
+On **Windows PowerShell**, `curl` is an alias with different quoting — use
+`curl.exe` and double quotes:
+
+```powershell
+curl.exe -X POST http://localhost:8000/api/messages/receive -H "Content-Type: application/json" -H "X-API-Key: demo-key" -d '{\"message_id\":\"11111111-1111-1111-1111-111111111111\",\"message\":\"Two people are trapped\",\"sender_id\":\"TEST\"}'
+```
+
+Either way, a **CRITICAL** row saying "Two people are trapped" should appear on
+the dashboard within a second.
+
+</details>
+
 ---
 
 ## Part 3 — Run the phone app  (terminal window #3)
 
-> This part needs **Flutter** installed and an **Android phone** (with USB
-> debugging on) or an Android emulator. If you don't have Flutter yet, install
-> it first: `brew install --cask flutter` (macOS), then `flutter doctor` and fix
-> anything it complains about.
+> This part needs **Flutter** installed (see "Before you start") and an
+> **Android phone** or an Android emulator. Skipping this is fine — the server and
+> dashboard already work without it.
 
-### One-time setup
+### Step 3a — Get the phone ready
+
+On the **Android phone**:
+
+1. Open **Settings → About phone** and tap **Build number** 7 times. This unlocks
+   **Developer options**.
+2. Go to **Settings → Developer options** and turn on **USB debugging**.
+3. Plug the phone into the laptop with a USB cable. On the phone, tap **Allow**
+   on the "Allow USB debugging?" popup.
+
+Check the laptop can see it:
+
+```bash
+flutter devices
+```
+
+You should see your phone listed. (No phone? In Android Studio you can start an
+**emulator** instead, then run the same commands below.)
+
+### Step 3b — One-time app setup
 
 ```bash
 cd /Users/akshat/repos/resqmesh/mobile
@@ -285,15 +350,20 @@ bash setup_android.sh     # creates the android/ project files (first time only)
 flutter pub get           # downloads the app's packages
 ```
 
-### Run it on the phone
+> **Windows:** skip `setup_android.sh`; instead run `flutter create .` then
+> follow `mobile/README.md` to add the INTERNET + cleartext lines (or ask a
+> teammate to do this step on a Mac once and commit `android/`).
 
-Plug in the phone, then:
+### Step 3c — Run it on the phone
 
 ```bash
 flutter run
 ```
 
-The app opens on your phone. Now connect it to your server:
+The app opens on your phone. **Leave this terminal running** while you use the
+app (press `Ctrl+C` to stop).
+
+Now connect the app to your server:
 
 1. Tap the **settings gear** (top right).
 2. **Server URL:** type the URL from Part 1, e.g. `http://192.168.1.5:8000`
@@ -359,18 +429,50 @@ how a multi-hop mesh *could* work — it does not relay anything for real.
 
 ---
 
+## You're done when… (success checklist)
+
+Tick these off. If all are true, the whole system works:
+
+- [ ] **Server** terminal shows `Uvicorn running on http://0.0.0.0:8000`.
+- [ ] `http://localhost:8000/api/health` in a browser shows `{"status":"online", ...}`.
+- [ ] **Dashboard** terminal shows a `http://localhost:5173` URL, and opening it
+      shows the pink/purple dashboard with a green **Live (WebSocket)** pill.
+- [ ] Running `./seed.sh` fills the dashboard with colour-coded rows.
+- [ ] *(phone)* The app says **Connected successfully.** after **Test connection**.
+- [ ] *(phone)* Sending a message makes it appear on the dashboard within ~1s.
+
+If any box is unticked, jump to **Common problems and fixes** below.
+
+---
+
+## How to stop everything
+
+When you're finished, press **`Ctrl+C`** in each terminal window that's running
+something (server, dashboard, phone). Then you can close them. Stopping the
+server doesn't delete your reports — they're saved in `backend/resqmesh.db`.
+To wipe them, run `./seed.sh --clear --no-add`.
+
+---
+
 ## Common problems and fixes
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
+| `permission denied: ./run.sh` | The script isn't marked executable | Run `chmod +x run.sh seed.sh`, then `./run.sh` again. |
+| `command not found: python3` / `node` / `flutter` | That tool isn't installed (or not on PATH) | Install it from "Before you start". macOS: `brew install ...`. |
+| `No such file or directory` when running a command | You're in the wrong folder | `cd` into the project folder first (Part 1). |
+| A command "freezes" and never returns to `$` | It's the server/dashboard running — normal! | It's not frozen. Leave it open; `Ctrl+C` to stop. |
+| `Address already in use` / `port 8000 is in use` | The server (or dashboard) is already running in another window | Close the old one, or reuse it. Nothing is broken. |
 | Server URL in browser shows `404` | You opened the API, not the dashboard | Normal. Use the dashboard (Part 2) or `/api/health`. |
 | Phone **Test connection** fails | Different Wi-Fi, wrong IP, firewall, or client isolation | Same network; re-check the IP in `run.sh`; allow port 8000; try a hotspot. |
+| `flutter devices` shows nothing | USB debugging off, or cable/driver issue | Re-enable USB debugging, tap "Allow", try another cable/port. |
 | **Instead of a dashboard I see an error page** | `npm run dev` not running, or you opened the wrong port | Use the `http://localhost:5173` it printed. |
 | Dashboard says **"Server unreachable"** | Server not running | Make sure Part 1's terminal is still open. |
 | Phone says **"Wrong API key (401)"** | API key typo | Set it to `demo-key` in Settings. |
 | Android **cleartext / network** error | App not rebuilt after setup | Re-run `bash setup_android.sh`, then `flutter run` again. |
 | `pip install` fails on `pydantic` | Python too old | Use Python 3.12+. |
 | `npm run build` complains about missing types | Dev deps were skipped | `cd dashboard && npm install --include=dev`. |
+| `./seed.sh` says "Could not find a running server" | Server isn't running | Start Part 1 first, then re-run `./seed.sh`. |
 
 ---
 
