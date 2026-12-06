@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Shell(git:*)",
+      "Shell(cd /Users/akshat/repos/resqmesh && echo \"===LINE COUNTS===\" && find . -type f \\( -name '*.py' -o -name '*.dart' -o -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' -o -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.md' \\) -not -path '*/node_modules/*' -not -path '*/build/*' -not -path '*/.dart_tool/*' -not -path '*/__pycache__/*' -not -path '*/.venv/*' -not -path './.commandcode/*' | xargs wc -l | sort -n)",
+      "Shell(cd /Users/akshat/repos/resqmesh && echo \"===TOOLING===\" && which python3 node npm flutter dart 2>&1; echo \"===VERSIONS===\"; python3 --version 2>&1; node --version 2>&1; npm --version 2>&1; flutter --version 2>&1 | head -3)"
+    ],
+    "deny": [],
+    "defaultMode": "default"
+  }
+}
