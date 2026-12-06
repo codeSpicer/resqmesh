@@ -73,26 +73,74 @@ phone → laptop → dashboard.
 
 ## Before you start
 
-You need these installed on the laptop:
+You need three tools on the laptop. Check what you have:
 
-| Tool | Needed for | How to check |
-|---|---|---|
-| **Python 3.12+** | the server | `python3 --version` |
-| **Node.js 20+ with npm** | the dashboard | `node --version` |
-| **Flutter** + Android SDK | the phone app | `flutter --version` |
+```bash
+python3 --version    # need 3.12 or newer
+node --version       # need 20 or newer (npm comes with it)
+flutter --version    # only needed for the phone app (Part 3)
+```
 
-If `flutter` is missing, you can still do **Parts 1 and 2** (server + dashboard)
-and send test messages with `curl`. The phone app (Part 3) needs Flutter.
+If any command says "command not found", install it below. Two things to know:
 
-All commands below assume you are in the project folder. Open a terminal and run:
+- **The project's own dependencies are installed automatically.** `./run.sh`
+  sets up and installs the Python packages for the server, and `npm install`
+  installs the dashboard packages. You do **not** install those by hand.
+- **The tools themselves** (Python, Node, Flutter) must be installed once. That's
+  what this section covers.
+
+### Install Python 3.12+
+
+- **macOS:** `brew install python@3.12` (or download from https://python.org)
+- **Windows:** install from https://python.org (tick **"Add Python to PATH"**)
+- **Linux (Debian/Ubuntu):** `sudo apt install python3 python3-venv`
+
+Check: `python3 --version`
+
+### Install Node.js 20+ (with npm)
+
+- **macOS:** `brew install node`
+- **Windows / macOS / Linux:** download the LTS installer from https://nodejs.org
+
+Check: `node --version` and `npm --version`
+
+### Install Flutter + Android tooling (only for the phone app)
+
+- Install the Flutter SDK: https://docs.flutter.dev/get-started/install
+  (macOS: `brew install --cask flutter`)
+- Install **Android Studio** (it bundles the Android SDK and an emulator).
+- Run `flutter doctor` and fix anything it marks with a red ✗ (accept the
+  Android licenses when it asks).
+
+Check: `flutter --version` and `flutter doctor`
+
+> **No Flutter? That's OK.** You can still run **Parts 1 and 2** (server +
+> dashboard) and send test messages with `curl`. Only Part 3 (the phone app)
+> needs Flutter.
+
+### One-time project setup
+
+After the tools are installed, from the project folder:
 
 ```bash
 cd /Users/akshat/repos/resqmesh
+
+# Server dependencies — installed automatically the first time you run:
+./run.sh                # (run.bat on Windows)
+
+# Dashboard dependencies — run once:
+cd dashboard && npm install && cd ..
+
+# Phone app dependencies — only if using Flutter:
+cd mobile && bash setup_android.sh && flutter pub get && cd ..
 ```
 
-> **Tip:** you'll need **2 or 3 terminal windows**. In VS Code you can open
-> several with `Cmd+\``. Each part below uses its own window, and you leave each
-> one running.
+After this, you start things with `./run.sh` (server) and
+`cd dashboard && npm run dev` (dashboard) — see the parts below.
+
+> **Tip:** you'll need **2 or 3 terminal windows**. In VS Code open several with
+> `Cmd+\`` (Windows/Linux: `` Ctrl+` ``). Each part below uses its own window,
+> and you leave each one running.
 
 ---
 
