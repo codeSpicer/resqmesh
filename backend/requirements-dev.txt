@@ -3,3 +3,5 @@
 -r requirements.txt
 pytest==9.2.0
 httpx==0.29.0
+# Optional: simulation/mesh_sim.py uses networkx for its graph path when present.
+networkx==3.4.2
