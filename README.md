@@ -1,173 +1,333 @@
-# ResQMesh — gateway demo
+# ResQMesh
 
-An academic prototype for **emergency report intake with transparent triage**.
-Phones send a text report over HTTP to a laptop server, which assigns a priority
-and pushes it live to a responder dashboard.
+ResQMesh is a small emergency-reporting demo made of three parts that talk to
+each other over your local network:
 
-**Honest scope:** this is a **single-hop gateway demo**, not a Bluetooth mesh.
-There is **no BLE, no peer-to-peer, and no real multi-hop relaying**. The only
-"multi-hop" content is `simulation/mesh_sim.py`, which is clearly labelled
-SIMULATION and does not relay anything. See [What's real](#whats-real-vs-simulated).
+1. **A server** that runs on your laptop and receives reports.
+2. **A dashboard** (a web page) that shows reports live, colour-coded by urgency.
+3. **A phone app** you install on an Android phone to send reports.
+
+A report goes: **phone → laptop server → dashboard**, live, in about a second.
+
+> **Plain truth about scope:** this is a "gateway" demo. Phones talk to the
+> laptop over normal Wi-Fi/HTTP. There is **no Bluetooth and no real multi-hop
+> mesh** in this build. The one thing called "mesh simulation" is a clearly
+> labelled illustration, not real relaying. See
+> [What's real vs simulated](#whats-real-vs-simulated) if you need details.
 
 ```
-Phone (Flutter)  ──HTTP──▶  Laptop: FastAPI + SQLite  ──WebSocket──▶  Dashboard (React)
-  compose / queue            triage + store             live feed
+  Phone app  ──HTTP over Wi-Fi──▶  Laptop server  ──live push──▶  Dashboard (browser)
+  (send text)                     (sorts by urgency)             (you watch it arrive)
 ```
+
+---
+
+## What you'll end up with
+
+- One **terminal window** running the server.
+- One **browser tab** showing the dashboard.
+- **One or two phones** sending messages that pop up on the dashboard.
+
+You run the server and dashboard on the **same laptop**. The phone is separate.
+
+---
+
+## Before you start
+
+You need these installed on the laptop:
+
+| Tool | Needed for | How to check |
+|---|---|---|
+| **Python 3.12+** | the server | `python3 --version` |
+| **Node.js 20+ with npm** | the dashboard | `node --version` |
+| **Flutter** + Android SDK | the phone app | `flutter --version` |
+
+If `flutter` is missing, you can still do **Parts 1 and 2** (server + dashboard)
+and send test messages with `curl`. The phone app (Part 3) needs Flutter.
+
+All commands below assume you are in the project folder. Open a terminal and run:
+
+```bash
+cd /Users/akshat/repos/resqmesh
+```
+
+> **Tip:** you'll need **2 or 3 terminal windows**. In VS Code you can open
+> several with `Cmd+\``. Each part below uses its own window, and you leave each
+> one running.
+
+---
+
+## Part 1 — Start the server  (terminal window #1)
+
+```bash
+./run.sh
+```
+
+On Windows use `run.bat` instead.
+
+**What happens:** the first time, it creates a Python environment and installs
+packages (take a minute). Then it prints a box like this:
+
+```
+ ResQMesh server starting on 0.0.0.0:8000
+-------------------------------------------------------------------
+ Dashboard:   http://192.168.1.5:8000
+ Phone app:   Server URL = http://192.168.1.5:8000
+ API key:     demo-key
+ Health:      http://192.168.1.5:8000/api/health
+-------------------------------------------------------------------
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+```
+
+**Write down two things from that box — you'll type them into the phone later:**
+
+- the **Server URL**, e.g. `http://192.168.1.5:8000`
+- the **API key**, which is `demo-key` by default
+
+Note: `192.168.1.5` is just an example. **Your** number will be different —
+use whatever `run.sh` printed.
+
+**Leave this window running.** The server only works while it's open.
+
+### "I opened that URL and got a 404 / blank page — is it broken?"
+
+No. That address is the **API**, not a website. It has no homepage, so opening
+it in a browser shows `404 Not Found`. That is normal and expected. The server
+is working — you can prove it with the health check:
+
+```bash
+curl http://localhost:8000/api/health
+```
+
+You should get back:
+
+```json
+{"status":"online","service":"ResQMesh API","mode":"gateway-demo","version":"2.0.0"}
+```
+
+The **dashboard** (the thing with buttons and colours) is Part 2.
+
+---
+
+## Part 2 — Open the dashboard  (terminal window #2)
+
+In a **new terminal window**:
+
+```bash
+cd /Users/akshat/repos/resqmesh/dashboard
+npm install     # first time only
+npm run dev
+```
+
+It prints a local address like:
+
+```
+  ➜  Local:   http://localhost:5173/
+```
+
+Open that in your browser. You'll see the responder dashboard.
+
+**You should see:** a pink/purple dashboard with counters (All / Critical /
+Urgent / Routine), a green "Live (WebSocket)" pill, and an empty "Live incident
+feed".
+
+### Prove it works before touching a phone
+
+In a **third terminal window**, send a test message as if it came from a phone:
+
+```bash
+curl -X POST http://192.168.1.5:8000/api/messages/receive \
+  -H 'Content-Type: application/json' -H 'X-API-Key: demo-key' \
+  -d '{"message_id":"11111111-1111-1111-1111-111111111111","message":"Two people are trapped","sender_id":"TEST"}'
+```
+
+(Use **your** server IP from Part 1. If you're on the same laptop you can use
+`http://localhost:8000` instead.)
+
+Within a second the dashboard should show a **CRITICAL** row saying "Two people
+are trapped". If it does — the server + dashboard are working.
+
+### Optional: fill the dashboard with sample data
+
+```bash
+python scripts/seed_demo.py --url http://192.168.1.5:8000 --key demo-key
+```
+
+This adds ~12 realistic reports so the dashboard looks populated.
+
+---
+
+## Part 3 — Run the phone app  (terminal window #3)
+
+> This part needs **Flutter** installed and an **Android phone** (with USB
+> debugging on) or an Android emulator. If you don't have Flutter yet, install
+> it first: `brew install --cask flutter` (macOS), then `flutter doctor` and fix
+> anything it complains about.
+
+### One-time setup
+
+```bash
+cd /Users/akshat/repos/resqmesh/mobile
+bash setup_android.sh     # creates the android/ project files (first time only)
+flutter pub get           # downloads the app's packages
+```
+
+### Run it on the phone
+
+Plug in the phone, then:
+
+```bash
+flutter run
+```
+
+The app opens on your phone. Now connect it to your server:
+
+1. Tap the **settings gear** (top right).
+2. **Server URL:** type the URL from Part 1, e.g. `http://192.168.1.5:8000`
+3. **API key:** `demo-key`
+4. Tap **Test connection** → you should see **"Connected successfully."**
+5. Tap **Save settings**.
+
+### Send your first report
+
+Type something like `Two people are trapped on the second floor` and tap
+**Send emergency report**.
+
+**You should see:** on the phone, the message turns **Delivered** with a
+**CRITICAL** label. On the dashboard, the same message appears instantly.
+
+### Try the offline trick (nice for demos)
+
+1. Turn the phone's **Wi-Fi off**.
+2. Send another message.
+3. It shows **Queued** — it's saved on the phone and will retry.
+4. Turn **Wi-Fi back on**.
+5. Within ~10 seconds it flips to **Delivered** and appears on the dashboard.
+   (No duplicate — the server recognises repeats.)
+
+---
+
+## The one rule that trips everyone up: everyone must be on the same network
+
+The phone can only reach the laptop if they're on the **same Wi-Fi network**, and
+that network must allow devices to talk to **each other**.
+
+- **Home Wi-Fi:** usually works.
+- **College / venue / guest Wi-Fi:** often **blocks** phone↔laptop traffic
+  ("client isolation"). Symptom: **Test connection** fails even though the URL
+  is right.
+- **Most reliable fix:** turn on a **phone hotspot**, join the laptop to it, and
+  put the other phone on it too. Then use the laptop's IP on that hotspot
+  (re-check what `run.sh` prints after joining).
+
+If the laptop's IP changes (new network, hotspot restart), the **Server URL in
+the phone's Settings must be updated** to match.
+
+---
+
+## Part 4 — (optional) Development extras
+
+```bash
+# Run the automated tests
+cd backend && . .venv/bin/activate && pip install -r requirements-dev.txt
+cd .. && python -m pytest tests -q
+
+# Interactive triage playground (type text, see the priority)
+python ai/triage.py
+
+# The mesh ILLUSTRATION (clearly simulated, not real relaying)
+python simulation/mesh_sim.py
+python simulation/mesh_sim.py --post --url http://192.168.1.5:8000 --key demo-key
+```
+
+The simulation prints a banner saying it is **SIMULATION**, and its messages
+appear on the dashboard with a **SIMULATED** badge.
+
+---
+
+## Common problems and fixes
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Server URL in browser shows `404` | You opened the API, not the dashboard | Normal. Use the dashboard (Part 2) or `/api/health`. |
+| Phone **Test connection** fails | Different Wi-Fi, wrong IP, firewall, or client isolation | Same network; re-check the IP in `run.sh`; allow port 8000; try a hotspot. |
+| **Instead of a dashboard I see an error page** | `npm run dev` not running, or you opened the wrong port | Use the `http://localhost:5173` it printed. |
+| Dashboard says **"Server unreachable"** | Server not running | Make sure Part 1's terminal is still open. |
+| Phone says **"Wrong API key (401)"** | API key typo | Set it to `demo-key` in Settings. |
+| Android **cleartext / network** error | App not rebuilt after setup | Re-run `bash setup_android.sh`, then `flutter run` again. |
+| `pip install` fails on `pydantic` | Python too old | Use Python 3.12+. |
+| `npm run build` complains about missing types | Dev deps were skipped | `cd dashboard && npm install --include=dev`. |
+
+---
 
 ## What's real vs simulated
 
 | Capability | Status |
 |---|---|
 | Phone → server messaging over HTTP | **Real** |
-| Server keyword triage (CRITICAL/URGENT/ROUTINE) | **Real** (rule-based, advisory) |
-| SQLite persistence, dedupe on message UUID | **Real** |
-| Live dashboard over WebSocket (+ polling fallback) | **Real** |
-| Offline queue on the phone, auto-retry | **Real** |
-| Multi-hop route drawing for real messages | **Not present** (route is always `[sender, GATEWAY]`, 1 hop) |
+| Server keyword triage (CRITICAL / URGENT / ROUTINE) | **Real** (rule-based, advisory) |
+| Saving reports, ignoring duplicate retries | **Real** |
+| Live dashboard (WebSocket, falls back to polling) | **Real** |
+| Offline queue on the phone with auto-retry | **Real** |
 | Bluetooth / BLE / Nearby | **Not implemented** |
 | True multi-hop relaying between phones | **Not implemented** |
-| `simulation/mesh_sim.py` | **Simulated** (conceptual graph demo) |
+| `simulation/mesh_sim.py` | **Simulated** illustration only |
 
-See `docs/architecture.md` for the current design and `docs/ble_protocol.md` for
-the *future* BLE relay protocol.
+Details: `docs/architecture.md` (current design) and `docs/ble_protocol.md`
+(future BLE design). For a run-of-show for a presentation, see `DEMO_GUIDE.md`.
 
-## Prerequisites
+---
 
-- **Python 3.12+** (verified on 3.15)
-- **Node.js 20+** and npm (for the dashboard)
-- **Flutter (stable)** + Android SDK for the phone app (Android; iOS needs macOS/Xcode)
+## Technical reference
 
-## Quick start
+### Configuration
 
-### 1. Start the server (one command)
-
-```bash
-# macOS / Linux
-./run.sh
-
-# Windows
-run.bat
-```
-
-This creates `backend/.venv`, installs dependencies, and starts the API on
-`0.0.0.0:8000`. It prints your **LAN IP**, the exact **server URL** for the phone,
-the **API key**, and a **firewall note**. Example output:
-
-```
- Phone app:   Server URL = http://192.168.1.5:8000
- API key:     demo-key
-```
-
-Leave this running. Health check: open `http://<LAN-IP>:8000/api/health`.
-
-### 2. Run the dashboard
-
-```bash
-cd dashboard
-npm install
-npm run dev
-```
-
-Open the printed URL (e.g. `http://localhost:5173`). From another device on the
-same network, open `http://<LAN-IP>:5173`. The dashboard defaults to the server
-on the same host (`:8000`); override with `dashboard/.env`:
-
-```
-VITE_API_URL=http://192.168.1.5:8000
-VITE_API_KEY=demo-key
-```
-
-(Or build a static copy with `npm run build` and serve `dist/`.)
-
-### 3. Run the phone app
-
-```bash
-cd mobile
-bash setup_android.sh     # one-time: flutter create . + INTERNET + cleartext HTTP
-flutter pub get
-flutter run
-```
-
-In the app: **Settings →** enter the **Server URL** from step 1, keep the API key
-`demo-key`, tap **Test connection**, then **Save**. Compose a message and Send.
-
-> The phone and laptop must be on the same network (use a hotspot you control —
-> see `DEMO_GUIDE.md`). Plain HTTP is used, so the Android app enables
-> `usesCleartextTraffic`.
-
-### 4. Populate the dashboard (optional)
-
-```bash
-python scripts/seed_demo.py                       # ~12 realistic incidents
-python scripts/seed_demo.py --clear               # clear then add
-python scripts/seed_demo.py --clear --no-add      # clear only
-python scripts/seed_demo.py --url http://<LAN-IP>:8000 --key demo-key
-```
-
-## Configuration
-
-Server reads `backend/.env` (copy of `backend/.env.example`):
+**Server** reads `backend/.env` (create it by copying `backend/.env.example`;
+`run.sh` does this for you):
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `RESQMESH_API_KEY` | `demo-key` | Shared key; phone + dashboard must match |
-| `RESQMESH_DB` | `backend/resqmesh.db` | SQLite file path |
-| `RESQMESH_CORS_ORIGINS` | `*` | Allowed dashboard origins (wildcard, no credentials) |
-| `RESQMESH_HOST` / `RESQMESH_PORT` | `0.0.0.0` / `8000` | Bind settings used by run scripts |
+| `RESQMESH_DB` | `backend/resqmesh.db` | Where reports are stored (SQLite) |
+| `RESQMESH_CORS_ORIGINS` | `*` | Allowed dashboard origins |
+| `RESQMESH_HOST` / `RESQMESH_PORT` | `0.0.0.0` / `8000` | Address/port the server listens on |
 
-Dashboard reads `dashboard/.env`: `VITE_API_URL`, `VITE_API_KEY`.
+**Dashboard** reads `dashboard/.env`: `VITE_API_URL` (defaults to the server on
+the same host) and `VITE_API_KEY`.
 
-Phone settings are entered in-app (stored via `shared_preferences`).
+**Phone** settings are entered in the app.
 
-## API
+### API
 
-All REST endpoints require header `X-API-Key: <key>`. WebSocket uses `?api_key=<key>`.
+All REST calls need the header `X-API-Key: <key>`. The WebSocket uses
+`?api_key=<key>`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/health` | Liveness (no key required) |
-| POST | `/api/messages/receive` | Submit a report (body: `message_id` UUID, `message`, `sender_id`, optional `simulated`) |
-| GET | `/api/messages` | List incidents (newest first) |
-| GET | `/api/messages/{id}` | Get one by display id or message UUID |
+| GET | `/api/health` | Health check (no key needed) |
+| POST | `/api/messages/receive` | Submit a report |
+| GET | `/api/messages` | List reports (newest first) |
+| GET | `/api/messages/{id}` | Get one report |
 | DELETE | `/api/messages` | Clear all (used by seed script) |
-| GET | `/api/analytics` | Counts by priority, received/classified/simulated |
-| WS | `/ws/live?api_key=...` | Live `incident_received` events |
+| GET | `/api/analytics` | Counts by priority |
+| WS | `/ws/live?api_key=...` | Live updates for the dashboard |
 
-Example:
+### Project layout
 
-```bash
-curl -X POST http://localhost:8000/api/messages/receive \
-  -H 'Content-Type: application/json' -H 'X-API-Key: demo-key' \
-  -d '{"message_id":"11111111-1111-1111-1111-111111111111","message":"Two people are trapped","sender_id":"PHONE-A"}'
+```
+backend/     FastAPI server (app/) + tests
+dashboard/   React + Vite dashboard
+mobile/      Flutter phone app (lib/)
+scripts/     seed_demo.py
+simulation/  mesh_sim.py (illustration only)
+ai/          triage.py (classifier playground)
+docs/        architecture + BLE protocol design
 ```
 
-## Tests and simulation
-
-```bash
-cd backend && . .venv/bin/activate && pip install -r requirements-dev.txt
-cd .. && python -m pytest tests -q          # backend + classifier tests
-python simulation/mesh_sim.py               # SIMULATION (no install needed)
-python ai/triage.py                          # interactive classifier CLI
-```
-
-## Troubleshooting
-
-- **Phone can't reach the server:** wrong IP (IP changed — re-check `run.sh`
-  output), firewall blocking port 8000, or **Wi-Fi client isolation** on venue
-  networks. Use a phone hotspot with the laptop joined, or the laptop's hotspot.
-- **Dashboard shows "Server unreachable":** server not running, or `VITE_API_URL`
-  points at the wrong host.
-- **401 / "Wrong API key":** the phone or dashboard key doesn't match
-  `RESQMESH_API_KEY`.
-- **Android cleartext error:** re-run `mobile/setup_android.sh` (adds
-  `usesCleartextTraffic`), then rebuild.
-- **`pip install` fails on pydantic:** use Python 3.12+ (pins are tested there).
-- **`npm run build` omits dev types:** ensure `npm install` runs with dev
-  dependencies enabled (not `NODE_ENV=production`), or run `npm install --include=dev`.
+---
 
 ## Limitations
 
-Academic prototype. Not life-critical, not a replacement for emergency services.
-No encryption, only a shared demo API key, no rate limiting. Triage is advisory
-and may miss or mislabel reports — a human must verify. See `DEMO_GUIDE.md` for
-the demo plan and talking points.
+An academic prototype — **not** life-critical and not a replacement for
+emergency services. No encryption, only a shared demo API key, no rate limiting.
+Triage is advisory and can miss or mislabel reports; a human must verify.
