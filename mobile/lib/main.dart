@@ -1,11 +1,73 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:uuid/uuid.dart';
 
-const apiBase = String.fromEnvironment('RESQMESH_API', defaultValue: 'http://10.0.2.2:8000');
+import 'screens/compose_screen.dart';
+import 'services/outbox_service.dart';
+import 'services/settings_service.dart';
+import 'theme.dart';
+
 void main() => runApp(const ResQMeshApp());
-class ResQMeshApp extends StatelessWidget { const ResQMeshApp({super.key}); @override Widget build(BuildContext context) => MaterialApp(title:'ResQMesh',debugShowCheckedModeBanner:false,theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xffc879a5),brightness:Brightness.light),useMaterial3:true),home:const HomePage()); }
-class HomePage extends StatefulWidget { const HomePage({super.key}); @override State<HomePage> createState()=>_HomePageState(); }
-class _HomePageState extends State<HomePage>{final controller=TextEditingController();final sender='PHONE-${const Uuid().v4().substring(0,6)}';String priority='Not classified';String status='Ready';bool sending=false;String classify(String s){final t=s.toLowerCase();if(['trapped','unconscious','not breathing','severe bleeding','collapsed','fire spreading','building collapse'].any(t.contains))return 'CRITICAL';if(['injured','medical help','smoke','flood','rising water','stuck','burn','bleeding'].any(t.contains))return 'URGENT';return 'ROUTINE';}Future<void>send()async{if(controller.text.trim().length<3)return;setState(()=>sending=true);final p=classify(controller.text);setState(()=>priority=p);try{final r=await http.post(Uri.parse('$apiBase/api/messages/receive'),headers:{'Content-Type':'application/json'},body:jsonEncode({'message':controller.text.trim(),'sender_id':sender,'route':[sender,'GATEWAY']})).timeout(const Duration(seconds:8));if(r.statusCode==200){setState(()=>status='Delivered to server');}else{setState(()=>status='Server rejected message (${r.statusCode})');}}catch(_){setState(()=>status='Saved locally is not implemented yet — server unreachable');}finally{setState(()=>sending=false);}}
-@override Widget build(BuildContext context)=>Scaffold(backgroundColor:const Color(0xfffff9fc),appBar:AppBar(title:const Text('ResQMesh',style:TextStyle(fontWeight:FontWeight.bold)),backgroundColor:const Color(0xfffff9fc)),body:ListView(padding:const EdgeInsets.all(20),children:[Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(color:const Color(0xfff4edff),borderRadius:BorderRadius.circular(22)),child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('A safer way to send a message',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),SizedBox(height:7),Text('Write what is happening. ResQMesh suggests a priority before the report is sent.') ])),const SizedBox(height:20),TextField(controller:controller,maxLines:6,decoration:InputDecoration(labelText:'Describe the emergency',hintText:'Example: Water is rising and two people are trapped...',filled:true,fillColor:Colors.white,border:OutlineInputBorder(borderRadius:BorderRadius.circular(16)))),const SizedBox(height:14),Card(color:const Color(0xfffff0f5),child:ListTile(title:const Text('On-device baseline triage'),subtitle:Text(priority),leading:const Icon(Icons.auto_awesome))),const SizedBox(height:14),FilledButton.icon(onPressed:sending?null:send,icon:const Icon(Icons.send),label:Text(sending?'Sending…':'Send emergency report'),style:FilledButton.styleFrom(minimumSize:const Size.fromHeight(52))),const SizedBox(height:14),Text('Status: $status'),const SizedBox(height:20),const Text('Prototype note: this starter sends over internet to the API. BLE peer relay is an integration module to be implemented and physically tested; this screen does not claim offline delivery.',style:TextStyle(color:Colors.black54,fontSize:12)),]));}
+
+class ResQMeshApp extends StatelessWidget {
+  const ResQMeshApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'ResQMesh',
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(),
+      home: const _Bootstrap(),
+    );
+  }
+}
+
+/// Loads settings and the outbox before showing the compose screen.
+class _Bootstrap extends StatefulWidget {
+  const _Bootstrap();
+
+  @override
+  State<_Bootstrap> createState() => _BootstrapState();
+}
+
+class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
+  final _settings = SettingsService();
+  late final OutboxService _outbox = OutboxService(_settings);
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _init();
+  }
+
+  Future<void> _init() async {
+    await _settings.load();
+    await _outbox.init();
+    if (mounted) setState(() => _ready = true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Retry the outbox when the app returns to the foreground (connectivity
+    // likely restored after being offline).
+    if (state == AppLifecycleState.resumed) {
+      _outbox.retryQueued();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _outbox.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_ready) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    return ComposeScreen(outbox: _outbox, settings: _settings);
+  }
+}
